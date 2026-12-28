@@ -1,0 +1,68 @@
+
+Algorithm : SHA256
+Hash      : B0F36EFC30E2166D3978CBFADD1060DF9A2089755F900EB22F8FC61A69897E39
+Path      : decode_storm_bot.py
+
+
+===========================================================================================================================
+ALL SCENARIOS SUMMARY (1000 base + early bonus)
+===========================================================================================================================
+Scenario ID                |   Score |   Val |   SLA |   Eff |  Safe |  Early |   Deliv | Rec | Cr | NFZ | Inv | CPU(ms) | Fleet     
+---------------------------------------------------------------------------------------------------------------------------
+pub_01_valley_ops          |  678.88 | 287.2 | 154.2 |  96.8 | 125.0 |  +15.6 |  95/145 | 0/0 |  0 |   0 |   0 |   265.6 | 1/7/1 $1000
+pub_02_gale_corridor       |  671.17 | 281.5 | 151.0 |  97.5 | 125.0 |  +16.2 | 102/155 | 1/1 |  0 |   0 |   0 |   453.1 | 1/6/2 $1040
+pub_03_cold_chain_surge    |  621.47 | 254.4 | 133.0 |  97.0 | 125.0 |  +12.1 |  98/160 | 0/1 |  0 |   0 |   0 |   578.1 | 1/5/2 $930
+pub_04_frontier_relay      |  588.58 | 226.4 | 124.8 | 102.1 | 125.0 |  +10.3 |  74/145 | 1/1 |  0 |   0 |   0 |   406.2 | 4/7/0 $1090
+---------------------------------------------------------------------------------------------------------------------------
+Aggregate (0.70 * Avg + 0.30 * Min): Final = 624.59 (Avg = 640.02, Min = 588.58)
+Running pre-submission self-check on: decode_storm_bot.py
+[PASS] AST security & import check passed.
+[PASS] SkyFleetController loaded in sandbox successfully.
+
+Checking scenario: pub_01_valley_ops.json
+[PASS] Timing OK (init_cpu: 15.62 ms, total_cpu: 296.88 ms, avg_wall: 1.178 ms, max_wall: 8.810 ms).
+[PASS] 100% deterministic across repeated runs.
+       Fleet: S:1 R:7 H:1 ($1000/$1000, draft)
+       Score: 678.88 (1000 base + early bonus) (val=287.2, sla=154.2, eff=96.8, safe=125.0, early=+15.6)
+       Ops: deliv=95/145, recon=0/0, crashes=0, nfz=0, invalid=0
+
+Checking scenario: pub_02_gale_corridor.json
+[PASS] Timing OK (init_cpu: 15.62 ms, total_cpu: 453.12 ms, avg_wall: 1.938 ms, max_wall: 18.605 ms).
+[PASS] 100% deterministic across repeated runs.
+       Fleet: S:1 R:6 H:2 ($1040/$1050, draft)
+       Score: 671.17 (1000 base + early bonus) (val=281.5, sla=151.0, eff=97.5, safe=125.0, early=+16.2)
+       Ops: deliv=102/155, recon=1/1, crashes=0, nfz=0, invalid=0
+
+Checking scenario: pub_03_cold_chain_surge.json
+[PASS] Timing OK (init_cpu: 15.62 ms, total_cpu: 562.50 ms, avg_wall: 2.265 ms, max_wall: 11.957 ms).
+[PASS] 100% deterministic across repeated runs.
+       Fleet: S:1 R:5 H:2 ($930/$1000, draft)
+       Score: 621.47 (1000 base + early bonus) (val=254.4, sla=133.0, eff=97.0, safe=125.0, early=+12.1)
+       Ops: deliv=98/160, recon=0/1, crashes=0, nfz=0, invalid=0
+
+Checking scenario: pub_04_frontier_relay.json
+[PASS] Timing OK (init_cpu: 0.00 ms, total_cpu: 437.50 ms, avg_wall: 1.665 ms, max_wall: 10.906 ms).
+[PASS] 100% deterministic across repeated runs.
+       Fleet: S:4 R:7 H:0 ($1090/$1100, draft)
+       Score: 588.58 (1000 base + early bonus) (val=226.4, sla=124.8, eff=102.1, safe=125.0, early=+10.3)
+       Ops: deliv=74/145, recon=1/1, crashes=0, nfz=0, invalid=0
+
+[RESULT] All pre-submission checks PASSED.
+Local stress scenarios | score | deliveries | crashes | NFZ violations | invalid actions
+pub_01_valley_ops_perturbed_11 616.15 85 0 0 0
+pub_01_valley_ops_perturbed_43 632.61 88 0 0 0
+pub_02_gale_corridor_perturbed_11 609.03 97 0 0 0
+pub_02_gale_corridor_perturbed_43 579.39 90 0 0 0
+pub_03_cold_chain_surge_perturbed_11 591.83 97 0 0 0
+pub_03_cold_chain_surge_perturbed_43 547.37 84 0 0 0
+pub_04_frontier_relay_perturbed_11 519.69 66 0 0 0
+pub_04_frontier_relay_perturbed_43 534.19 67 0 0 0
+pub_01_valley_ops_holdout_101 636.89 88 0 0 0
+pub_01_valley_ops_holdout_79 625.1 91 0 0 0
+pub_02_gale_corridor_holdout_101 577.67 84 0 0 0
+pub_02_gale_corridor_holdout_79 579.24 89 0 0 0
+pub_03_cold_chain_surge_holdout_101 503.68 74 0 0 0
+pub_03_cold_chain_surge_holdout_79 580.48 93 0 0 0
+pub_04_frontier_relay_holdout_101 461.91 51 0 0 0
+pub_04_frontier_relay_holdout_79 493.72 66 0 0 0
+
