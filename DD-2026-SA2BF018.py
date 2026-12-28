@@ -343,6 +343,11 @@ class SkyFleetController:
             return self.late_value * value
         slack = (order["deadline_tick"] - eta) / max(1, order["deadline_tick"] - order["spawn_tick"])
         urgency = self.deadline_pressure * (1.0 - slack) if slack >= 0 else 0.0
+        if self.layout == "network":
+            # Discount trips with heavy spoilage when several depots offer work.
+            value *= freshness ** 1.4
+            if order["priority"] == "STANDARD":
+                value += 6.0
         return value * (1.0 + urgency + (0.12 * slack if order["priority"] != "STANDARD" else 0.0))
 
     def _route(self, drone, origin, orders, departure, loaded_at, cap, allow_terminal=False, extra_weight=0.0):
@@ -392,6 +397,9 @@ class SkyFleetController:
 
     def _job_value(self, route, lead, risk_wait=0.0):
         value, ticks, energy, back, _, _ = route
+        if self.layout == "network":
+            # Give some credit to longer trips that keep a drone productive.
+            value += 0.5 * ticks
         return value / (DISPATCH_OVERHEAD + lead + ticks + self.return_weight * back + 0.105 * energy + risk_wait) ** self.rate_exponent
 
     def _relay(self, drone, origin, source_id, cargo, departure, cap):
@@ -674,7 +682,10 @@ class SkyFleetController:
                 continue
             work = self._work_at(hub, drone, eta, drone["battery"] - energy)
             incoming = self.inbound.get(hub["id"], 0)
-            score = self.demand_factor * work - 0.9 * now_work - 1.35 * cost - 12 * incoming
+            demand = self.demand_factor * work
+            if self.layout == "network":
+                demand *= 1.05
+            score = demand - 0.9 * now_work - 1.35 * cost - 12 * incoming
             # A prolonged outage makes waiting for work at this hub expensive.
             if (self.one_sided and here["power_status"] != "ONLINE"
                     and here["blackout_end"] - self.tick > 30):
@@ -911,10 +922,19 @@ class SkyFleetController:
             jobs.extend((score * bias, did, ids, via, energy, drone, hub) for score, ids, via, energy in local)
 
         used.update(receiver for receiver, due in self.handoffs.values() if due > self.tick)
+        # Consider an available job before committing to a long recharge.
+        ready_jobs = {}
+        if self.layout == "network":
+            for _, did, ids, _, energy, drone, _ in jobs:
+                if energy <= drone["battery"]:
+                    ready_jobs.setdefault(did, []).append(ids)
         for _, did, ids, via, energy, drone, hub in sorted(jobs, key=lambda item: (-item[0], item[1], item[2])):
             if did in used or claimed.intersection(ids):
                 continue
             if drone["battery"] + 0.001 < energy:
+                if energy - drone["battery"] > 45 and any(
+                        not claimed.intersection(ready) for ready in ready_jobs.get(did, ())):
+                    continue
                 if hub["power_status"] != "OUTAGE":
                     actions.append(self._charge(drone, hub, "charge_for_order"))
                     used.add(did)
