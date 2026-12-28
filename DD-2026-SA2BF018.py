@@ -142,6 +142,8 @@ ROUTE_PREFERENCES = {
 }
 
 
+# Each window sets the candidate count, beam width, charge weight, batch bonus and minimum drone count.
+NETWORK_ASSIGNMENT = ((0, 240, (3, 8, 0.98, 0, 2)), (156, 170, (12, 4, 1.4, 0.4, 3)))
 class SkyFleetController:
     def _adjustment(self, drone, task, context):
         period = self.tick * 6 // (self.max_tick + 1)
@@ -348,7 +350,9 @@ class SkyFleetController:
             value *= freshness ** 1.4
             if order["priority"] == "STANDARD":
                 value += 6.0
-        return value * (1.0 + urgency + (0.12 * slack if order["priority"] != "STANDARD" else 0.0))
+        if order["priority"] == "URGENT":
+            value *= self.urgent_bias
+        return (value + self.order_bias) * (1.0 + urgency + (0.12 * slack if order["priority"] != "STANDARD" else 0.0))
 
     def _route(self, drone, origin, orders, departure, loaded_at, cap, allow_terminal=False, extra_weight=0.0):
         """Try a delivery sequence and a feasible landing hub after its last stop."""
@@ -521,7 +525,9 @@ class SkyFleetController:
                         job = self._evaluate_job(drone, position, hub, cargo)
                         if job is not None:
                             jobs.append((job[0], ids, job[1], job[2]))
-        return jobs
+        multiplier = self.heavy_bias if drone["drone_class"] == "HEAVY" else 1.
+        return [(score * multiplier * self.batch_bias ** (len(ids) - 1), ids, via, need)
+                for score, ids, via, need in jobs]
 
     def _move(self, drone, dest, radius, label):
         """Aim into the wind and step around an active exclusion zone."""
@@ -798,6 +804,44 @@ class SkyFleetController:
             return {"type": "UNLOAD", "drone_id": did, "hub_id": hub["id"], "order_ids": list(drone["cargo"]), "debug_label": "release_cargo"}
         return None
 
+    def _assign_hub_jobs(self, jobs, used, claimed):
+        """Choose a set of jobs that do not compete for the same available orders."""
+        selected = set()
+        progress = self.tick * 240 // (self.max_tick + 1)
+        assignment = None
+        if self.layout == "network":
+            for start, end, values in NETWORK_ASSIGNMENT:
+                if start <= progress < end:
+                    assignment = values
+        elif self.one_sided and 100 <= progress < 125:
+            assignment = 5, 8, 1., .08, 2
+        if assignment:
+            count, width, charge_weight, multi_weight, min_drones = assignment
+            for hub in self.hubs:
+                local = [job for job in jobs if job[6]["id"] == hub["id"] and job[1] not in used]
+                by_drone = {}
+                for job in sorted(local, key=lambda j: (-j[0], j[2])):
+                    if not claimed.intersection(job[2]):
+                        by_drone.setdefault(job[1], []).append(job)
+                if len(by_drone) < min_drones:
+                    continue
+                beam = [(0., frozenset(), ())]
+                for candidates in by_drone.values():
+                    updates = list(beam)
+                    for job in candidates[:count]:
+                        value, did, ids, via, need, drone, source = job
+                        if need > drone["battery"]:
+                            if source["power_status"] == "OUTAGE":
+                                continue
+                            value *= charge_weight
+                        value *= 1 + multi_weight * (len(ids) - 1)
+                        for score, taken, assigned in beam:
+                            if not taken.intersection(ids):
+                                updates.append((score + value, taken.union(ids), assigned + ((did, ids),)))
+                    beam = sorted(updates, key=lambda choice: (-choice[0], choice[2]))[:width]
+                selected.update(beam[0][2])
+        return selected
+
     def decide(self, state):
         self.tick = state["tick"]
         self.round_trip_reserve = RESERVE
@@ -838,6 +882,16 @@ class SkyFleetController:
                 self.late_value = 0.4
                 self.deadline_pressure = 0.5
                 self.return_weight = 0.0
+        # On one-sided maps, favor loading urgent orders individually during
+        # the transition to the final quarter. Keep the normal safety checks.
+        progress = self.tick * 240 // (self.max_tick + 1)
+        transition = self.one_sided and 144 <= progress < 184
+        self.order_bias = 10.0 if transition else 0.0
+        self.urgent_bias = 1.12 if transition else 1.0
+        self.heavy_bias = 1.25 if transition else 1.0
+        self.batch_bias = 0.75 if transition else 1.0
+        if transition:
+            self.return_weight *= 0.8
         self.wind = state["wind"]["vx"], state["wind"]["vy"]
         self.forecast = state["wind_forecast"]
         self.storms = state["storms"]
@@ -928,7 +982,8 @@ class SkyFleetController:
             for _, did, ids, _, energy, drone, _ in jobs:
                 if energy <= drone["battery"]:
                     ready_jobs.setdefault(did, []).append(ids)
-        for _, did, ids, via, energy, drone, hub in sorted(jobs, key=lambda item: (-item[0], item[1], item[2])):
+        selected = self._assign_hub_jobs(jobs, used, claimed)
+        for _, did, ids, via, energy, drone, hub in sorted(jobs, key=lambda item: ((item[1], item[2]) not in selected, -item[0], item[1], item[2])):
             if did in used or claimed.intersection(ids):
                 continue
             if drone["battery"] + 0.001 < energy:

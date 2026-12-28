@@ -1,0 +1,94 @@
+CoU_blackForest | DD-2026-SA2BF018.py | SkyFleet 2.1.0
+SHA256 38D857BBA287D17D168C84CACA4FF698A10787854D33075150EFB1A943813FDA
+python run.py --bot DD-2026-SA2BF018.py --all --no-snapshots
+python run.py --bot DD-2026-SA2BF018.py --check --all
+
+Public aggregate rose from 676.71 to 679.27. Frontier Relay improved from 642.82 to 644.58 and Gale Corridor from 693.13 to 702.94.
+Hub dispatch compares compatible job combinations across multiple drones. The one-sided layout uses adjusted urgent, heavy and batch preferences during the transition to the final quarter.
+Dispatch settings were selected using public simulations. The targets of 700 overall and 650 on Frontier Relay were not reached.
+Across 32 local variants, the mean rose from 604.81 to 605.76 and the minimum rose from 468.11 to 484.20.
+Private competition maps remain unevaluated.
+
+
+===========================================================================================================================
+ALL SCENARIOS SUMMARY (1000 base + early bonus)
+===========================================================================================================================
+Scenario ID                |   Score |   Val |   SLA |   Eff |  Safe |  Early |   Deliv | Rec | Cr | NFZ | Inv | CPU(ms) | Fleet
+---------------------------------------------------------------------------------------------------------------------------
+pub_01_valley_ops          |  702.16 | 301.2 | 162.1 |  96.4 | 125.0 |  +17.4 |  98/145 | 0/0 |  0 |   0 |   0 |   187.5 | 5/4/1 $990
+pub_02_gale_corridor       |  702.94 | 302.4 | 159.8 |  98.9 | 125.0 |  +16.9 | 111/155 | 1/1 |  0 |   0 |   0 |   312.5 | 4/5/1 $1020
+pub_03_cold_chain_surge    |  726.85 | 317.3 | 169.6 |  97.9 | 125.0 |  +17.1 | 119/160 | 1/1 |  0 |   0 |   0 |   328.1 | 7/4/0 $1000
+pub_04_frontier_relay      |  644.58 | 261.1 | 143.1 | 103.0 | 125.0 |  +12.4 |  81/145 | 1/1 |  0 |   0 |   0 |   250.0 | 5/5/1 $1100
+---------------------------------------------------------------------------------------------------------------------------
+Aggregate (0.70 * Avg + 0.30 * Min): Final = 679.27 (Avg = 694.13, Min = 644.58)
+Running pre-submission self-check on: DD-2026-SA2BF018.py
+[PASS] AST security & import check passed.
+[PASS] SkyFleetController loaded in sandbox successfully.
+
+Checking scenario: pub_01_valley_ops.json
+[PASS] Timing OK (init_cpu: 15.62 ms, total_cpu: 312.50 ms, avg_wall: 5.201 ms, max_wall: 23.682 ms).
+[PASS] 100% deterministic across repeated runs.
+       Fleet: S:5 R:4 H:1 ($990/$1000, draft)
+       Score: 702.16 (1000 base + early bonus) (val=301.2, sla=162.1, eff=96.4, safe=125.0, early=+17.4)
+       Ops: deliv=98/145, recon=0/0, crashes=0, nfz=0, invalid=0
+
+Checking scenario: pub_02_gale_corridor.json
+[PASS] Timing OK (init_cpu: 31.25 ms, total_cpu: 453.12 ms, avg_wall: 10.146 ms, max_wall: 58.295 ms).
+[PASS] 100% deterministic across repeated runs.
+       Fleet: S:4 R:5 H:1 ($1020/$1050, draft)
+       Score: 702.94 (1000 base + early bonus) (val=302.4, sla=159.8, eff=98.9, safe=125.0, early=+16.9)
+       Ops: deliv=111/155, recon=1/1, crashes=0, nfz=0, invalid=0
+
+Checking scenario: pub_03_cold_chain_surge.json
+[PASS] Timing OK (init_cpu: 15.62 ms, total_cpu: 406.25 ms, avg_wall: 8.891 ms, max_wall: 73.650 ms).
+[PASS] 100% deterministic across repeated runs.
+       Fleet: S:7 R:4 H:0 ($1000/$1000, draft)
+       Score: 726.85 (1000 base + early bonus) (val=317.3, sla=169.6, eff=97.9, safe=125.0, early=+17.1)
+       Ops: deliv=119/160, recon=1/1, crashes=0, nfz=0, invalid=0
+
+Checking scenario: pub_04_frontier_relay.json
+[PASS] Timing OK (init_cpu: 15.62 ms, total_cpu: 359.38 ms, avg_wall: 11.849 ms, max_wall: 55.067 ms).
+[PASS] 100% deterministic across repeated runs.
+       Fleet: S:5 R:5 H:1 ($1100/$1100, draft)
+       Score: 644.58 (1000 base + early bonus) (val=261.1, sla=143.1, eff=103.0, safe=125.0, early=+12.4)
+       Ops: deliv=81/145, recon=1/1, crashes=0, nfz=0, invalid=0
+
+[RESULT] All pre-submission checks PASSED.
+Local simulations. The first four rows are the original maps. The remaining 32 are variants.
+Scenario | score | deliveries | crashes | NFZ violations | invalid actions
+pub_01_valley_ops 702.16 98 0 0 0
+pub_02_gale_corridor 702.94 111 0 0 0
+pub_03_cold_chain_surge 726.85 119 0 0 0
+pub_04_frontier_relay 644.58 81 0 0 0
+pub_01_valley_ops_perturbed_11 624.52 87 0 0 0
+pub_01_valley_ops_perturbed_43 619.38 87 0 0 0
+pub_02_gale_corridor_perturbed_11 608.22 97 0 0 0
+pub_02_gale_corridor_perturbed_43 558.59 84 0 0 0
+pub_03_cold_chain_surge_perturbed_11 638.59 104 0 0 0
+pub_03_cold_chain_surge_perturbed_43 643.82 104 0 0 0
+pub_04_frontier_relay_perturbed_11 569.74 69 0 0 0
+pub_04_frontier_relay_perturbed_43 528.14 63 0 0 0
+pub_01_valley_ops_holdout_101 631.26 87 0 0 0
+pub_01_valley_ops_holdout_79 650.7 88 0 0 0
+pub_02_gale_corridor_holdout_101 548.15 81 0 0 0
+pub_02_gale_corridor_holdout_79 602.93 95 0 0 0
+pub_03_cold_chain_surge_holdout_101 615.76 96 0 0 0
+pub_03_cold_chain_surge_holdout_79 631.07 99 0 0 0
+pub_04_frontier_relay_holdout_101 484.2 55 0 0 0
+pub_04_frontier_relay_holdout_79 555.32 65 0 0 0
+variant_1_219 677.0 93 0 0 0
+variant_1_333 635.08 91 0 0 0
+variant_1_472 589.12 84 0 0 0
+variant_1_510 607.75 85 0 0 0
+variant_2_219 641.62 107 0 0 0
+variant_2_333 657.06 100 0 0 0
+variant_2_472 610.87 100 0 0 0
+variant_2_510 638.56 103 0 0 0
+variant_3_219 661.18 108 0 0 0
+variant_3_333 679.76 114 0 0 0
+variant_3_472 633.31 103 0 0 0
+variant_3_510 665.91 111 0 0 0
+variant_4_219 533.93 64 0 0 0
+variant_4_333 555.14 64 0 0 0
+variant_4_472 548.28 63 0 0 0
+variant_4_510 539.42 64 0 0 0
