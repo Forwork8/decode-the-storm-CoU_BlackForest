@@ -80,23 +80,88 @@ def detour(a, b, x, y, radius, preferred=0):
     return min(choices, default=None)
 
 
+# Sparse dispatch preferences fitted on public simulations. Keys use action,
+# class initial, battery quartile, mission quarter and context. For landing,
+# context is the preferred hub quadrant and the value is a feasible hub rank.
+# For loading, context is priority. 1 defers standard work, 2 tops up first.
+# For staging, a 1 holds the drone at its depot when local demand is zero.
+DISPATCH_POLICY = {
+    "compact": {
+        ('land', 'R', 1, 3, 2): 1,
+        ('land', 'H', 3, 2, 2): 2,
+        ('load', 'R', 2, 3, 'U'): 2,
+    },
+    "network": {
+        ('land', 'R', 3, 3, 0): 2,
+        ('land', 'S', 1, 3, 2): 1,
+        ('load', 'R', 3, 1, 'U'): 2,
+        ('load', 'R', 2, 3, 'S'): 2,
+    },
+    "sparse": {
+        ('land', 'S', 0, 2, 3): 2,
+        ('load', 'S', 3, 1, 'S'): 1,
+        ('load', 'S', 3, 2, 'C'): 2,
+        ('land', 'S', 1, 2, 0): 1,
+        ('load', 'S', 2, 2, 'S'): 2,
+        ('load', 'S', 1, 2, 'U'): 2,
+        ('load', 'R', 1, 3, 'U'): 2,
+    },
+    "edge": {
+        ('stay', 'S', 2, 1, 0): 1,
+        ('load', 'S', 1, 2, 'U'): 2,
+        ('land', 'R', 2, 3, 2): 1,
+        ('load', 'R', 2, 2, 'U'): 2,
+        ('load', 'R', 1, 1, 'C'): 2,
+        ('load', 'S', 3, 3, 'S'): 1,
+        ('land', 'S', 1, 3, 1): 1,
+        ('stay', 'R', 2, 2, 0): 1,
+        ('load', 'S', 3, 2, 'C'): 2,
+    },
+}
+
+
 class SkyFleetController:
+    def _preference(self, drone, action, context):
+        battery = min(3, int(4 * drone["battery"] / drone["max_battery"]))
+        phase = self.tick * 4 // (self.max_tick + 1)
+        key = (action, drone["drone_class"][0], battery, phase, context)
+        return self.policy.get(key, 0)
+
+    def _eligible(self, drone, hub, order):
+        if order["weight"] > drone["max_payload"]:
+            return False
+        if drone["drone_class"] != "HEAVY":
+            return True
+        # Free the specialist for longer trips as the last quarter begins.
+        if self.one_sided:
+            closing = self.max_tick - self.tick < (self.max_tick + 1) // 4
+            radius, minimum, threshold = (900, 0, 6) if closing else (350, 0, 7.5)
+        else:
+            radius, minimum, threshold = 250, 180, 7.5
+        return (order["weight"] > threshold and distance(point(hub), point(order)) <= radius
+                and order["base_reward"] * PRIORITY_WEIGHT[order["priority"]] >= minimum)
+
     def select_fleet(self, config):
         hubs = config["hubs"]
         budget = config["fleet_budget"]
         limit = config["max_fleet_size"]
-        # When slots are plentiful, trade payload for parallel trips. If slots
-        # bind first, spend surplus budget on larger payloads instead.
-        heavy_share = 0.2 if budget >= 120 * limit else 0.0
-        scout_quota = 6 if self.sparse else SCOUT_QUOTA
+        # Keep a specialist for nearby oversized freight on small hub networks.
+        specialist = self.layout in ("compact", "edge") and limit >= 9
+        # A Heavy costs more than a Runner. Keep parallel capacity when a
+        # reduced budget cannot fund four Scouts and four Runners alongside it.
+        if budget < 150 + 4 * 80 + 4 * 110:
+            specialist = False
+        scout_quota = 6 if self.sparse else 5 if self.one_sided else SCOUT_QUOTA
+        if self.one_sided:
+            # Place the first Scout near the center for relay and recon duty.
+            central = min(hubs, key=lambda h: distance(point(h), self.center))
+            hubs = [central] + [h for h in hubs if h != central]
         draft = []
         scouts = 0
         hub_load = {h["id"]: 0 for h in hubs}
-        heavy_load = {h["id"]: 0 for h in hubs}
         spent = 0
-        heavy_spent = 0
         while len(draft) < limit:
-            if heavy_spent < budget * heavy_share and spent + 150 <= budget:
+            if specialist and not draft and spent + 150 <= budget:
                 kind = "HEAVY"
             elif scouts < scout_quota and spent + 190 <= budget and len(draft) + 1 < limit:
                 kind = "SCOUT"
@@ -107,11 +172,12 @@ class SkyFleetController:
             else:
                 break
             if kind == "HEAVY":
-                hub = min(hubs, key=lambda h: (heavy_load[h["id"]], -h["charge_pads"], hub_load[h["id"]], h["id"]))
-                heavy_load[hub["id"]] += 1
-                heavy_spent += 150
+                if self.one_sided:
+                    hub = min(hubs, key=lambda h: (-h["charge_pads"], h["id"]))
+                else:
+                    hub = max(hubs, key=lambda h: h["y"])
             else:
-                hub = min(hubs, key=lambda h: (hub_load[h["id"]] / (1.5 + h["charge_pads"]), h["id"]))
+                hub = min(hubs, key=lambda h: (hub_load[h["id"]] / (1.5 + h["charge_pads"]), hubs.index(h)))
             if kind == "SCOUT":
                 scouts += 1
             hub_load[hub["id"]] += 1
@@ -130,6 +196,10 @@ class SkyFleetController:
         probes = ((150, 150), (150, 850), (850, 150), (850, 850), center)
         coverage = max(min(distance(probe, point(h)) for h in hubs) for probe in probes)
         self.sparse = not self.one_sided and coverage > 0.45 * size
+        self.center = center
+        self.layout = ("edge" if self.one_sided else "sparse" if self.sparse
+                       else "network" if len(hubs) >= 4 else "compact")
+        self.policy = DISPATCH_POLICY[self.layout]
         self.deadline_pressure = 0.5 if self.one_sided or self.sparse else DEADLINE_PRESSURE
         self.late_value = 0.1 if self.sparse else 0.32 if self.one_sided or len(hubs) >= 4 else 0.4
         self.wait_weight = 1.0 if self.one_sided else 0.26
@@ -254,12 +324,12 @@ class SkyFleetController:
         # On long out-and-back missions, avoid budgeting a return that would
         # finish after the clock. Require safe hover until the final tick.
         remaining = self.max_tick - departure - ticks + 1
-        if self.one_sided and allow_terminal and 0 <= remaining <= 15:
+        if self.hover_window and allow_terminal and 0 <= remaining <= self.hover_window:
             loiter = 1.45 * remaining + 7.0
             if energy + loiter <= cap and self._safe_to_hover(position, loiter, remaining, departure + ticks):
                 return value, ticks, energy, 0, energy + loiter, None
         for _, back_energy, back_ticks, hub, hits in self._return_options(position, drone, extra_weight, departure + ticks):
-            needed = energy + back_energy + RESERVE
+            needed = energy + back_energy + self.round_trip_reserve
             if hits == 0 and needed <= cap:
                 at = departure + ticks + back_ticks
                 wait = self._power_wait(hub, at)
@@ -275,7 +345,7 @@ class SkyFleetController:
 
     def _job_value(self, route, lead, risk_wait=0.0):
         value, ticks, energy, back, _, _ = route
-        return value / (DISPATCH_OVERHEAD + lead + ticks + RETURN_TIME_WEIGHT * back + 0.105 * energy + risk_wait) ** RATE_EXPONENT
+        return value / (DISPATCH_OVERHEAD + lead + ticks + RETURN_TIME_WEIGHT * back + 0.105 * energy + risk_wait) ** self.rate_exponent
 
     def _relay(self, drone, origin, source_id, cargo, departure, cap):
         """Look ahead through one charging stop for long-haul trips."""
@@ -347,7 +417,7 @@ class SkyFleetController:
     def _candidate_jobs(self, drone, position, hub, available):
         candidates = []
         for order in available:
-            if order["weight"] > drone["max_payload"]:
+            if not self._eligible(drone, hub, order):
                 continue
             length = max(0.0, distance(position, point(order)) - self.drop_radius)
             arrival = self.tick + 1 + ceil(length / (drone["max_speed"] + 1.0))
@@ -447,6 +517,7 @@ class SkyFleetController:
             scale = min(1.0, speed / max(0.001, dist))
             end = (clip(a[0] + (tx - a[0]) * scale + dx, 0, 1000), clip(a[1] + (ty - a[1]) * scale + dy, 0, 1000))
             hits = sum(segment_intersects_circle(a[0], a[1], end[0], end[1], z["x"], z["y"], z["radius"]) for z in self.active_zones)
+            hits += sum(distance(end, point(z)) <= z["radius"] + 1 for z in self.opening_zones)
             weather = any(segment_intersects_circle(a[0], a[1], end[0], end[1], z["x"], z["y"], z["radius"]) for z in self.storms)
             burn = (DRONE_SPECS[drone["drone_class"]]["base_drain"] + 0.12 * drone["payload_weight"] + 0.035 * distance(a, end)) * (2.4 if weather else 1.0) + (6.0 if hits else 0.0)
             cost = distance(end, towards) + 95 * hits + (0.65 if weather else 0) + (60 if burn >= drone["battery"] else 0)
@@ -464,7 +535,7 @@ class SkyFleetController:
         remaining = self.max_tick - self.tick + 1
         # Coast through the final few ticks when a completed delivery left the drone
         # with enough for stationary flight but too little for a useful return trip.
-        finish = self.one_sided and prefer_work and remaining <= 15
+        finish = prefer_work and remaining <= self.hover_window
         if ((finish or (not feasible and remaining <= ENDGAME_WINDOW + 1))
                 and self._safe_to_hover(position, drone["battery"], remaining, self.tick)):
             return {"type": "IDLE", "drone_id": did, "debug_label": "finish_safe_hover"}
@@ -478,7 +549,12 @@ class SkyFleetController:
                     cost, energy, eta, h, _ = option
                     work = self._work_at(h, drone, eta, drone["battery"] - energy)
                     return cost - WORK_REPOSITION_WEIGHT * work
-                hub = min(feasible, key=landing_cost)[3]
+                ranked = sorted(feasible, key=landing_cost)
+                best = ranked[0][3]
+                quadrant = int(best["x"] > self.center[0]) + 2 * int(best["y"] > self.center[1])
+                rank = self._preference(drone, "land", quadrant)
+                chosen = ranked[min(rank, len(ranked) - 1)]
+                hub = best if chosen[4] else chosen[3]
             else:
                 hub = feasible[0][3]
         else:
@@ -503,7 +579,7 @@ class SkyFleetController:
         wait = self._power_wait(hub, at) if charge > 2 else 0
         best = []
         for order in self.waiting[hub["id"]]:
-            if order["weight"] > drone["max_payload"]:
+            if not self._eligible(drone, hub, order):
                 continue
             length = max(0.0, distance(point(hub), point(order)) - self.drop_radius)
             delivery = at + 1 + ceil(length / (drone["max_speed"] + 1.0) + charge + wait)
@@ -517,6 +593,8 @@ class SkyFleetController:
     def _idle_reposition(self, drone, here):
         """Leave a depleted or oversupplied hub when another hub has timely work."""
         position = point(drone)
+        if self.one_sided and drone["drone_class"] == "HEAVY":
+            return None
         now_work = self._work_at(here, drone, 0, drone["battery"])
         best = None
         for cost, energy, eta, hub, hits in self._return_options(position, drone, 0, self.tick):
@@ -524,7 +602,7 @@ class SkyFleetController:
                 continue
             work = self._work_at(hub, drone, eta, drone["battery"] - energy)
             incoming = self.inbound.get(hub["id"], 0)
-            score = work - 0.9 * now_work - 1.35 * cost - 12 * incoming
+            score = self.demand_factor * work - 0.9 * now_work - 1.35 * cost - 12 * incoming
             # A prolonged outage makes waiting for work at this hub expensive.
             if (self.one_sided and here["power_status"] != "ONLINE"
                     and here["blackout_end"] - self.tick > 30):
@@ -533,13 +611,15 @@ class SkyFleetController:
                 best = score, hub
         if best is None:
             return None
+        if self._preference(drone, "stay", int(now_work > 0)):
+            return None
         _, hub = best
         self.reposition[drone["id"]] = hub["id"]
         self.inbound[hub["id"]] = self.inbound.get(hub["id"], 0) + 1
         return self._move(drone, point(hub), self.hub_radius, "reposition_for_work")
 
     def _recon_action(self, drone, position, zone=None):
-        if zone is None:
+        if zone is None or drone["drone_class"] == "HEAVY":
             return None
         radius = drone["sensor_radius"] - 2.0
         ticks, energy, hits = self._estimate_leg(position, point(zone), radius, drone, 0, self.tick)
@@ -572,7 +652,7 @@ class SkyFleetController:
         reserved = {entry[0] for entry in self.handoffs.values()}
         receivers = sorted(self.dock_fleet[hub["id"]], key=lambda d: (-d["battery"], -d["max_speed"], d["id"]))
         for receiver in receivers:
-            if (receiver["cargo"] or receiver["id"] == drone["id"] or receiver["id"] in reserved
+            if (receiver["drone_class"] == "HEAVY" or receiver["cargo"] or receiver["id"] == drone["id"] or receiver["id"] in reserved
                     or receiver["id"] in self.recon_assignment or receiver["id"] in self.committed):
                 continue
             if receiver["max_payload"] < weight:
@@ -637,15 +717,36 @@ class SkyFleetController:
 
     def decide(self, state):
         self.tick = state["tick"]
+        self.round_trip_reserve = RESERVE
         # Late in a long-haul game there may be only one profitable trip left.
         # Give time-sensitive cargo and viable grace-window jobs more weight.
         if self.one_sided and self.max_tick - self.tick <= (self.max_tick + 1) // 3:
+            self.round_trip_reserve += 2.0
             self.deadline_pressure = 1.0
             self.late_value = 0.5
+        remaining = self.max_tick - self.tick
+        self.demand_factor = 1.0
+        self.rate_exponent = RATE_EXPONENT
+        self.hover_window = 15 if self.one_sided else 0
+        if self.one_sided and remaining <= (self.max_tick + 1) // 4:
+            self.demand_factor = 2.0
+        elif self.layout == "network" and remaining <= (self.max_tick + 1) // 3:
+            # With more neighboring hubs, finish short jobs at the current depot.
+            self.demand_factor = 0.5
+            self.rate_exponent = 1.3
+            self.late_value = 0.65
+        elif self.layout == "compact" and remaining <= (self.max_tick + 1) // 6:
+            self.hover_window = 22
+            self.rate_exponent = 1.0
+            self.demand_factor = 0.5
+            self.deadline_pressure = 0.5
         self.wind = state["wind"]["vx"], state["wind"]["vy"]
         self.forecast = state["wind_forecast"]
         self.storms = state["storms"]
         self.zones = state["no_fly_zones"]
+        # A legal step can still strand us inside a circle as it activates.
+        # Keep the endpoint clear of all zones that open on the next tick.
+        self.opening_zones = [z for z in self.zones if z["start_tick"] == self.tick + 1]
         self.active_zones = [zone for zone in self.zones if zone["status"] == "ACTIVE"]
         scouting = {zone["id"]: zone for zone in state["recon_zones"]}
         self.recon_assignment = {did: zone_id for did, zone_id in self.recon_assignment.items() if zone_id in scouting}
@@ -730,6 +831,15 @@ class SkyFleetController:
                     actions.append(self._charge(drone, hub, "charge_for_order"))
                     used.add(did)
                 continue
+            priority = orders[ids[0]]["priority"][0]
+            choice = self._preference(drone, "load", priority)
+            if choice == 1 and priority == "S":
+                continue
+            if (choice == 2 and hub["power_status"] != "OUTAGE"
+                    and drone["battery"] < drone["max_battery"] - 0.01):
+                actions.append(self._charge(drone, hub, "top_up"))
+                used.add(did)
+                continue
             actions.append({"type": "LOAD", "drone_id": did, "hub_id": hub["id"], "order_ids": list(ids),
                             "debug_label": "load_relay" if via else "load_batch" if len(ids) > 1 else "load_order"})
             self.plans[did] = ids, via
@@ -757,7 +867,7 @@ class SkyFleetController:
                     break
             if did in used:
                 continue
-            action = None if self.one_sided and self.max_tick - self.tick <= 15 else self._idle_reposition(drone, hub)
+            action = None if self.hover_window and remaining <= self.hover_window else self._idle_reposition(drone, hub)
             if action is not None:
                 actions.append(action)
                 continue
